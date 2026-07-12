@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Safe Sort AR - เกมแยกให้ไว ใช้ AI ให้ปลอดภัย</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;800&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Kanit', sans-serif;
+            background-color: #1a1a2e;
+            color: #fff;
+        }
+
+        /* Container หลัก */
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* ซ่อนกล้องจริงไว้เบื้องหลัง */
+        #webcam {
+            display: none;
+        }
+
+        /* Canvas หลักสำหรับวาดภาพ AR และกราฟิกเกม */
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror ภาพเพื่อให้ขยับมือตามธรรมชาติเหมือนกระจกเงา */
+        }
+
+        /* UI Overlays */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; 
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+        }
+
+        /* ส่วนหัว: คะแนนและคำใบ้ */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: auto;
+            gap: 20px;
+        }
+
+        .score-board {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            padding: 10px 25px;
+            border-radius: 50px;
+            font-size: 22px;
+            font-weight: 800;
+            border: 2px solid #ff007f;
+            box-shadow: 0 0 15px rgba(255, 0, 127, 0.5);
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            white-space: nowrap;
+        }
+
+        #feedback-display {
+            font-size: 18px;
+            font-weight: 400;
+            white-space: normal;
+            max-width: 70%;
+        }
+
+        /* หน้าจอเริ่มต้น (Start Screen) */
+        #start-screen {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, rgba(26, 26, 46, 0.95), rgba(22, 33, 62, 0.95));
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .title {
+            font-size: 48px;
+            font-weight: 800;
+            margin-bottom: 10px;
+            background: linear-gradient(45deg, #00f2fe, #4facfe, #ff007f);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 2px 8px rgba(0,0,0,0.5));
+        }
+
+        .subtitle {
+            font-size: 20px;
+            color: #00f2fe;
+            margin-bottom: 30px;
+        }
+
+        .instructions {
+            background: rgba(255,255,255,0.05);
+            padding: 20px;
+            border-radius: 15px;
+            max-width: 500px;
+            margin-bottom: 30px;
+            border: 1px solid rgba(255,255,255,0.1);
+            font-size: 16px;
+            line-height: 1.6;
+        }
+
+        .btn {
+            background: linear-gradient(45deg, #ff007f, #ff758c);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 22px;
+            font-weight: 600;
+            border-radius: 50px;
+            cursor: pointer;
+            pointer-events: auto;
+            box-shadow: 0 5px 15px rgba(255, 0, 127, 0.4);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 8px 25px rgba(255, 0, 127, 0.6);
+        }
+
+        #loading-text {
+            color: #ff007f;
+            font-weight: 600;
+            margin-top: 15px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="start-screen">
+            <div class="title">AI Safe Sort AR</div>
+            <div class="subtitle">เกมแยกให้ไว ใช้ AI ให้ปลอดภัย 🚀</div>
+            <div class="instructions">
+                <strong>วิธีเล่น (AR Hand Tracking):</strong><br>
+                1. อนุญาตให้ใช้งานกล้องเว็บแคม<br>
+                2. ยื่นมือเข้ามาในกล้อง ใช้ <b>"นิ้วโป้งจีบกับนิ้วชี้" 👌 (Pinch)</b> เพื่อหยิบข้อมูลฝั่งขวา<br>
+                3. ลากไปปล่อยในช่อง <b>"ได้"</b> หรือ <b>"ไม่ได้"</b> ทางฝั่งซ้ายให้ถูกต้อง!
+            </div>
+            <button class="btn" id="start-btn" disabled>กำลังโหลดระบบ AR...</button>
+            <div id="loading-text">กรุณารอสักครู่ ระบบกำลังเปิดใช้งานกล้องและ AI Hand Tracking...</div>
+        </div>
+
+        <div class="ui-layer">
+            <div class="header">
+                <div class="score-board" id="score-display">คะแนน: 0</div>
+                <div class="score-board" id="feedback-display" style="border-color: #00f2fe; box-shadow: 0 0 15px rgba(0,242,254,0.5);">เตรียมพร้อมลากวางเลย! 👋</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('gameCanvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const startScreen = document.getElementById('start-screen');
+        const startBtn = document.getElementById('start-btn');
+        const loadingText = document.getElementById('loading-text');
+        const scoreDisplay = document.getElementById('score-display');
+        const feedbackDisplay = document.getElementById('feedback-display');
+
+        let score = 0;
+        let isPlaying = false;
+
+        // คลังข้อมูลสำหรับสุ่มในเกม
+        const dataItems = [
+            { text: "สูตรอาหารไทยโบราณ", safe: true, info: "ปลอดภัย: เป็นความรู้ทั่วไป นำไปให้ AI ช่วยต่อยอดเมนูใหม่ได้!" },
+            { text: "เลขบัตรประชาชน 13 หลัก", safe: false, info: "ห้ามใช้: ข้อมูลส่วนบุคคลขั้นรุนแรง ห้ามป้อนเข้า AI เด็ดขาด" },
+            { text: "รายงานยอดขายปีที่แล้ว (Public)", safe: true, info: "ปลอดภัย: เปิดเผยต่อสาธารณะแล้ว ใช้ AI ช่วยวิเคราะห์แนวโน้มได้" },
+            { text: "รหัสผ่านอีเมลส่วนตัว", safe: false, info: "ห้ามใช้: เสี่ยงต่อการหลุดไหลและถูกนำไปเก็บไว้ในระบบ AI" },
+            { text: "เนื้อหาบทความวิจัยที่เผยแพร่แล้ว", safe: true, info: "ปลอดภัย: เป็นสาธารณะ สามารถให้ AI ช่วยสรุปใจความสำคัญได้" },
+            { text: "แผนธุรกิจลับที่ยังไม่เปิดตัว", safe: false, info: "ห้ามใช้: ความลับองค์กร AI อาจนำไปเรียนรู้แล้วรั่วไหลสู่คู่แข่ง" },
+            { text: "ประวัติการรักษาพยาบาลคนไข้", safe: false, info: "ห้ามใช้: ข้อมูล PDPA อ่อนไหวสูง ไม่ควรนำไปป้อนให้ AI สาธารณะวิเคราะห์" },
+            { text: "ไอเดียเรื่องสั้นที่แต่งขึ้นเอง", safe: true, info: "ปลอดภัย: ส่งให้ AI ช่วยเกลาสำนวน ตรวจคำผิด หรือช่วยคิดตอนจบเพิ่มได้" }
+        ];
+
+        let currentItem = null;
+        let pointer = { x: 0, y: 0, isPinch: false };
+        let isHolding = false;
+
+        // กำหนดพิกัดโซนของกล่องคำตอบฝั่งซ้ายของจอ (ซึ่งตรงกับฝั่งซ้ายของผู้เล่นเมื่อมองจอ)
+        let zoneYes = { x: 0, y: 0, w: 0, h: 0 };
+        let zoneNo = { x: 0, y: 0, w: 0, h: 0 };
+        let itemPos = { x: 0, y: 0, radius: 85 };
+
+        // ปรับขนาด Canvas ให้เต็มจอและตั้งค่าพิกัดโซน
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+            
+            const zoneWidth = canvasElement.width * 0.28;
+            const zoneHeight = canvasElement.height * 0.35;
+            
+            // โซนจะถูกจัดวางทางฝั่งซ้ายของ Canvas (ในมุมมองของนักพัฒนา) 
+            // เมื่อจับคู่กับ CSS scaleX(-1) ผู้เล่นจะเห็นมันอยู่ทางฝั่งซ้ายของตนเองพอดีอย่างถูกต้อง
+            zoneYes = {
+                x: 50,
+                y: canvasElement.height * 0.15,
+                w: zoneWidth,
+                h: zoneHeight
+            };
+
+            zoneNo = {
+                x: 50,
+                y: canvasElement.height * 0.55,
+                w: zoneWidth,
+                h: zoneHeight
+            };
+
+            resetItemPosition();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // สุ่มไอเทมข้อมูลชิ้นใหม่
+        function spawnNextItem() {
+            const randomIndex = Math.floor(Math.random() * dataItems.length);
+            currentItem = dataItems[randomIndex];
+            resetItemPosition();
+        }
+
+        // รีเซ็ตตำแหน่งไอเทมไว้ฝั่งขวา (ในกล้องคนเล่นจะเห็นอยู่ขวามือตัวเอง)
+        function resetItemPosition() {
+            if (canvasElement.width > 0) {
+                itemPos.x = canvasElement.width - 200;
+                itemPos.y = canvasElement.height / 2;
+            }
+        }
+
+        // ตรวจสอบระยะห่างการจีบนิ้ว (Thumb & Index)
+        function checkPinch(landmarks) {
+            const thumbTip = landmarks[4];
+            const indexTip = landmarks[8];
+            const distance = Math.sqrt(
+                Math.pow(thumbTip.x - indexTip.x, 2) + 
+                Math.pow(thumbTip.y - indexTip.y, 2)
+            );
+            return distance < 0.04; // ต่ำกว่า 0.04 ถือว่าจีบนิ้ว
+        }
+
+        // ฟังก์ชันประมวลผลของ MediaPipe
+        function onResults(results) {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            // วาดกล่องคำตอบในเกม
+            drawGameUI();
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // [แก้ไขแล้ว] ถอดค่า "1 -" ออก เพื่อให้ทิศทางพิกัดแกน X สอดคล้องกับภาพแบบ Mirror
+                pointer.x = ((landmarks[4].x + landmarks[8].x) / 2) * canvasElement.width;
+                pointer.y = ((landmarks[4].y + landmarks[8].y) / 2) * canvasElement.height;
+                pointer.isPinch = checkPinch(landmarks);
+
+                // วาดตัวชี้ตามตำแหน่งมือ
+                drawPointer(pointer.x, pointer.y, pointer.isPinch);
+
+                if (isPlaying && currentItem) {
+                    // คำนวณระยะระหว่างจุดชี้มือกับจุดศูนย์กลางไอเทม
+                    const distToItem = Math.sqrt(Math.pow(pointer.x - itemPos.x, 2) + Math.pow(pointer.y - itemPos.y, 2));
+                    
+                    if (pointer.isPinch && (distToItem < itemPos.radius || isHolding)) {
+                        isHolding = true;
+                        itemPos.x = pointer.x;
+                        itemPos.y = pointer.y;
+                    } else if (!pointer.isPinch && isHolding) {
+                        isHolding = false;
+                        evaluateAnswer();
+                    }
+                }
+            } else {
+                isHolding = false;
+            }
+
+            // วาดตัวไอเทมข้อมูล
+            if (isPlaying && currentItem) {
+                drawItem();
+            }
+
+            canvasCtx.restore();
+        }
+
+        // ฟังก์ชันวาดกล่องคำตอบ (ต้องเขียนกลับด้าน Text เพื่อให้ตอนเจอ CSS Mirror แล้วอ่านออกปกติ)
+        function drawGameUI() {
+            canvasCtx.save();
+            // พลิกแกนตัวอักษรเฉพาะกิจเพื่อให้ข้อความไม่อ่านกลับหลังในโหมด Mirror
+            canvasCtx.scale(-1, 1);
+
+            // วาดกล่อง YES (ใช้กับ AI ได้)
+            canvasCtx.fillStyle = 'rgba(0, 242, 254, 0.25)';
+            canvasCtx.strokeStyle = '#00f2fe';
+            canvasCtx.lineWidth = 4;
+            roundRect(canvasCtx, -(zoneYes.x + zoneYes.w), zoneYes.y, zoneYes.w, zoneYes.h, 20, true, true);
+            
+            canvasCtx.fillStyle = '#00f2fe';
+            canvasCtx.font = 'bold 26px Kanit';
+            canvasCtx.textAlign = 'center';
+            canvasCtx.fillText('ใช้กับ AI ได้ 👍', -(zoneYes.x + zoneYes.w / 2), zoneYes.y + 50);
+            canvasCtx.font = '15px Kanit';
+            canvasCtx.fillStyle = '#fff';
+            canvasCtx.fillText('(ข้อมูลทั่วไป/ปลอดภัย)', -(zoneYes.x + zoneYes.w / 2), zoneYes.y + 85);
+
+            // วาดกล่อง NO (ห้ามใช้กับ AI)
+            canvasCtx.fillStyle = 'rgba(255, 0, 127, 0.25)';
+            canvasCtx.strokeStyle = '#ff007f';
+            canvasCtx.lineWidth = 4;
+            roundRect(canvasCtx, -(zoneNo.x + zoneNo.w), zoneNo.y, zoneNo.w, zoneNo.h, 20, true, true);
+            
+            canvasCtx.fillStyle = '#ff007f';
+            canvasCtx.font = 'bold 26px Kanit';
+            canvasCtx.textAlign = 'center';
+            canvasCtx.fillText('ห้ามใช้กับ AI ❌', -(zoneNo.x + zoneNo.w / 2), zoneNo.y + 50);
+            canvasCtx.font = '15px Kanit';
+            canvasCtx.fillStyle = '#fff';
+            canvasCtx.fillText('(ข้อมูลลับ/ส่วนตัว/เสี่ยง)', -(zoneNo.x + zoneNo.w / 2), zoneNo.y + 85);
+
+            canvasCtx.restore();
+        }
+
+        // ฟังก์ชันวาดไอเทมเป้าหมาย
+        function drawItem() {
+            canvasCtx.save();
+            canvasCtx.shadowBlur = 20;
+            canvasCtx.shadowColor = isHolding ? '#ffea00' : '#4facfe';
+
+            canvasCtx.fillStyle = isHolding ? 'rgba(255, 234, 0, 0.95)' : 'rgba(79, 172, 254, 0.95)';
+            canvasCtx.beginPath();
+            canvasCtx.arc(itemPos.x, itemPos.y, itemPos.radius, 0, Math.PI * 2);
+            canvasCtx.fill();
+            
+            canvasCtx.strokeStyle = '#fff';
+            canvasCtx.lineWidth = 3;
+            canvasCtx.stroke();
+            canvasCtx.restore();
+
+            // จัดการพลิกฟอนต์ข้อความข้างในไอเทมเช่นกันเพื่อไม่ให้อ่านสลับขวาซ้าย
+            canvasCtx.save();
+            canvasCtx.scale(-1, 1);
+            canvasCtx.fillStyle = isHolding ? '#000' : '#fff';
+            canvasCtx.font = 'bold 15px Kanit';
+            canvasCtx.textAlign = 'center';
+            canvasCtx.textBaseline = 'middle';
+            
+            const text = currentItem.text;
+            if(text.length > 11) {
+                canvasCtx.fillText(text.slice(0, 10) + "..", -itemPos.x, itemPos.y - 12);
+                canvasCtx.fillText(text.slice(10), -itemPos.x, itemPos.y + 12);
+            } else {
+                canvasCtx.fillText(text, -itemPos.x, itemPos.y);
+            }
+            canvasCtx.restore();
+        }
+
+        // วาดจุดเอฟเฟกต์ที่มือ
+        function drawPointer(x, y, isPinch) {
+            canvasCtx.beginPath();
+            canvasCtx.arc(x, y, isPinch ? 12 : 22, 0, Math.PI * 2);
+            canvasCtx.fillStyle = isPinch ? '#ffea00' : 'rgba(255, 255, 255, 0.4)';
+            canvasCtx.fill();
+            canvasCtx.strokeStyle = '#fff';
+            canvasCtx.lineWidth = 2.5;
+            canvasCtx.stroke();
+        }
+
+        // ตรวจคำตอบเมื่อลากมาปล่อยในพื้นที่เป้าหมาย
+        function evaluateAnswer() {
+            let selectedZone = null;
+
+            if (itemPos.x > zoneYes.x && itemPos.x < zoneYes.x + zoneYes.w &&
+                itemPos.y > zoneYes.y && itemPos.y < zoneYes.y + zoneYes.h) {
+                selectedZone = true;
+            }
+            else if (itemPos.x > zoneNo.x && itemPos.x < zoneNo.x + zoneNo.w &&
+                     itemPos.y > zoneNo.y && itemPos.y < zoneNo.y + zoneNo.h) {
+                selectedZone = false;
+            }
+
+            if (selectedZone !== null) {
+                if (selectedZone === currentItem.safe) {
+                    score += 10;
+                    scoreDisplay.innerText = `คะแนน: ${score}`;
+                    feedbackDisplay.innerText = `ถูกต้อง! 🎉 ${currentItem.info}`;
+                    feedbackDisplay.style.borderColor = '#00f2fe';
+                    feedbackDisplay.style.boxShadow = '0 0 15px rgba(0,242,254,0.5)';
+                } else {
+                    feedbackDisplay.innerText = `ผิดพลาด! 🧐 ${currentItem.info}`;
+                    feedbackDisplay.style.borderColor = '#ff007f';
+                    feedbackDisplay.style.boxShadow = '0 0 15px rgba(255,0,127,0.5)';
+                }
+                spawnNextItem();
+            } else {
+                resetItemPosition(); // ดีดกลับถ้าปล่อยนอกโซน
+            }
+        }
+
+        // ฟังก์ชันช่วยวาดกล่องสี่เหลี่ยมโค้งมน
+        function roundRect(ctx, x, y, width, height, radius, fill, stroke) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+            if (fill) ctx.fill();
+            if (stroke) ctx.stroke();
+        }
+
+        // ตั้งค่า MediaPipe Hands API
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        hands.onResults(onResults);
+
+        // การตั้งค่ากล้องเว็บแคมดึงภาพสตรีมสด
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 1280,
+            height: 720
+        });
+
+        // เปิดสิทธิ์ให้กดปุ่มเริ่มเมื่อระบบ AI ตรวจจับมือพร้อมแล้ว
+        camera.start().then(() => {
+            startBtn.innerText = "เข้าสู่เกม AR เลย!";
+            startBtn.disabled = false;
+            loadingText.style.display = "none";
+        }).catch(err => {
+            loadingText.innerText = "ไม่สามารถเปิดกล้องได้: " + err.message + " (กรุณาใช้ HTTPS หรือ Localhost)";
+            loadingText.style.color = "#ff0000";
+        });
+
+        startBtn.addEventListener('click', () => {
+            startScreen.style.display = 'none';
+            resizeCanvas();
+            isPlaying = true;
+            spawnNextItem();
+        });
+    </script>
+</body>
+</html>
